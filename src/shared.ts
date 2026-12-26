@@ -17,7 +17,7 @@ export const MARK_DAYS = 14;
 export const CONTACTS = ["teammate", "review", "question"] as const;
 export type Contact = (typeof CONTACTS)[number];
 
-export const TEXT_FILTERS = ["campus", "coalition", "wave", "pool"] as const;
+export const TEXT_FILTERS = ["campus", "coalition", "wave"] as const;
 export const NUMBER_FILTERS = ["level", "xp", "prp", "crp", "coins", "xp3m"] as const;
 export const SORTS = ["login", ...TEXT_FILTERS, ...NUMBER_FILTERS] as const;
 export type TextFilter = (typeof TEXT_FILTERS)[number];
@@ -109,7 +109,6 @@ export interface StudentRow {
   campus: string | null;
   coalition: string | null;
   wave: string | null;
-  pool: string | null;
   level: number | null;
   xp: number | null;
   prp: number | null;

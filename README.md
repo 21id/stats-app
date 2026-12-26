@@ -6,6 +6,12 @@
 teammate or a peer reviewer: a searchable table of campus students, a project catalogue and 
 14-day marks like "need a teammate" or "can review". It works after signing in with 21ID.
 
+It covers core-programme students of the Tashkent and Samarkand campuses. The two campus lists hold about
+17,300 logins, few of them core students; for everyone else only the login is kept, so it can be
+skipped and looked at again monthly. With 2,000 core students a first sync takes about 25,500 School 21
+requests (roughly 12 hours), and a day after that at most about 33,000 of the allowed 50,000
+([details](./docs/operations.md#size-of-a-sync)).
+
 Documentation: [running, setup and sync](./docs/operations.md)
 
 

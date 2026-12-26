@@ -205,7 +205,7 @@ function toolbar(f: Filters) {
       el("div", { class: "choices" }, (state.meta.facets[key] ?? []).map((value) => check(value, chosen.includes(value), (on) => change((n) => (n.text[key] = toggled(n.text[key] ?? [], value, on)))))),
     );
   };
-  const hidden = (f.text.pool ? 1 : 0) + NUMBER_FILTERS.filter((key) => f.range[key]).length;
+  const hidden = NUMBER_FILTERS.filter((key) => f.range[key]).length;
   const active = encodeFilters({ ...f, q: "", page: 1, sort: "xp", desc: true }).size;
   const sort = el(
     "select",
@@ -278,7 +278,7 @@ function toolbar(f: Filters) {
         t("moreFilters"),
         hidden ? el("span", { class: "count" }, hidden) : null,
       ),
-      moreOpen ? el("div", { class: "morebar" }, column("pool"), NUMBER_FILTERS.map(range)) : null,
+      moreOpen ? el("div", { class: "morebar" }, NUMBER_FILTERS.map(range)) : null,
       el("button", { class: "ghost", onclick: () => go(new URLSearchParams()) }, t("reset")),
       el("button", { class: "primary apply", onclick: () => setFiltersOpen(false) }, t("showResults")),
     ),
@@ -348,9 +348,9 @@ function views(f: Filters) {
   );
 }
 
-const COLUMNS = ["campus", "coalition", "wave", "pool", "level", "xp", "xp3m", "prp", "crp", "coins", "current"] as const;
+const COLUMNS = ["campus", "coalition", "wave", "level", "xp", "xp3m", "prp", "crp", "coins", "current"] as const;
 type Column = (typeof COLUMNS)[number];
-const DEFAULT_HIDDEN: Column[] = ["campus", "pool"];
+const DEFAULT_HIDDEN: Column[] = ["campus"];
 const hiddenColumns = () => stored<Column[]>("hidden", DEFAULT_HIDDEN);
 
 function columnChooser() {

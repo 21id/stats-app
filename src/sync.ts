@@ -1,6 +1,10 @@
 /**
  * Scheduled sync. Each run is short and works on a queue kept in the database, one School 21
  * request at a time, so that a stopped run continues at the request it did not finish.
+ *
+ * Only core students are stored (`students`). A campus list does not say who studies what, so
+ * every listed login is noted in `others` until its profile is read; non-core ones stay there,
+ * as a bare login, and are looked at again monthly.
  */
 import { CURRENT, STATUSES } from "./shared.ts";
 import { forgetStudents, getMeta, metaStatement, setMeta, type Db } from "./schema.ts";
@@ -33,8 +37,10 @@ const DETAIL_EVERY = 30 * DAY;
 const COALITION_EVERY = 7 * DAY;
 export const ACTIVE_EVERY = 12 * HOUR;
 const IDLE_EVERY = 3 * DAY;
-/** Everyone who is not an active core student: intensive participants, leavers, graduates. */
+/** Core students who are not active: on leave, expelled, graduated. */
 export const RARE_EVERY = 7 * DAY;
+/** How often a login that was not a core student is looked at again. */
+export const RECHECK_EVERY = 30 * DAY;
 const CORE = "Core program";
 const XP_WINDOW = 90 * DAY;
 /** How long student data is kept, refused to everyone, after the right to read it is lost. */
@@ -53,6 +59,8 @@ interface Listing {
   index: number;
   offset: number;
   seen: number;
+  /** A campus answered with an empty list: nobody may be taken for gone in this pass. */
+  empty?: boolean;
 }
 
 const int = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null);
@@ -82,6 +90,7 @@ const city = (name: string) => name.replace(/^21\s+/, "");
 
 export async function sync(deps: SyncDeps): Promise<SyncResult> {
   const { db, school, campuses } = deps;
+  const followed = new Set(campuses.map((c) => city(c).toLowerCase()));
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? Bun.sleep;
   const deadline = now() + (deps.budgetMs ?? 45_000);
@@ -91,6 +100,7 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
   if (lost && now() - lost >= GRANT_GRACE && (await getMeta<number>(db, "purged_at")) !== lost) {
     await db.batch([
       ...forgetStudents("1", []),
+      { sql: "DELETE FROM others", params: [] },
       { sql: "DELETE FROM meta WHERE key IN ('listing', 'listed_at')", params: [] },
       metaStatement("purged_at", lost),
     ]);
@@ -147,10 +157,9 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
       const done = await getMeta<number>(db, "listed_at");
       if (done && now() - done < LIST_EVERY) return;
       const all: any[] = (await call("campuses"))?.campuses ?? [];
-      const wanted = new Set(campuses.map((c) => city(c).toLowerCase()));
       const chosen = all
         .map((c) => ({ id: String(c.id), name: city(String(c.shortName)) }))
-        .filter((c) => wanted.has(c.name.toLowerCase()));
+        .filter((c) => followed.has(c.name.toLowerCase()));
       if (!chosen.length) return;
       listing = { pass: now(), campuses: chosen, index: 0, offset: 0, seen: 0 };
       await setMeta(db, "listing", listing);
@@ -165,12 +174,18 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
       const seen = listing.seen + logins.length;
       const next: Listing = more
         ? { ...listing, offset: listing.offset + PAGE, seen }
-        : { ...listing, index: listing.index + 1, offset: 0, seen: 0 };
+        : { ...listing, index: listing.index + 1, offset: 0, seen: 0, empty: listing.empty || !seen };
+      const json = JSON.stringify(logins);
       const statements = [
         {
-          sql: `INSERT INTO students (login, campus, pass) SELECT value, ?, ? FROM json_each(?) WHERE true
-                ON CONFLICT (login) DO UPDATE SET campus = excluded.campus, pass = excluded.pass`,
-          params: [campus.name, listing.pass, JSON.stringify(logins)],
+          sql: "UPDATE students SET campus = ?, pass = ? WHERE login IN (SELECT value FROM json_each(?))",
+          params: [campus.name, listing.pass, json],
+        },
+        {
+          sql: `INSERT INTO others (login, pass) SELECT value, ? FROM json_each(?)
+                WHERE value NOT IN (SELECT login FROM students)
+                ON CONFLICT (login) DO UPDATE SET pass = excluded.pass`,
+          params: [listing.pass, json],
         },
         metaStatement("listing", next),
       ];
@@ -179,10 +194,10 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
       await db.batch(statements);
       listing = next;
     }
-    const followed = JSON.stringify(campuses.map((c) => city(c).toLowerCase()));
     await db.batch([
       // Students of a campus that is no longer followed.
-      ...forgetStudents("lower(campus) NOT IN (SELECT value FROM json_each(?))", [followed]),
+      ...forgetStudents("lower(campus) NOT IN (SELECT value FROM json_each(?))", [JSON.stringify([...followed])]),
+      ...(listing.empty ? [] : [{ sql: "DELETE FROM others WHERE pass < ?", params: [listing.pass] }]),
       { sql: "DELETE FROM meta WHERE key = 'listing'", params: [] },
       metaStatement("listed_at", now()),
     ]);
@@ -224,26 +239,40 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
 
   /**
    * The five reads of one student. Each commits its data together with the next step number.
-   * For a student who is not active only the profile is read.
+   * The profile decides: a login that is not a core student is forgotten except for its name, and
+   * for a core student who is not active nothing else is read. Returns whether it is kept.
    */
-  async function student(login: string, step: number): Promise<void> {
+  async function student(login: string, step: number): Promise<boolean> {
     const save = (assignments: string, values: (string | number | null)[], next: number) => ({
       sql: `UPDATE students SET ${assignments}${assignments && ", "}step = ? WHERE login = ?`,
       params: [...values, next, login],
     });
     if (step <= 0) {
       const p = await call("student", { login });
+      const campus = city(String(p?.campus?.shortName ?? ""));
+      // A known student keeps the campus of the list; a new one needs it from the profile.
+      const [row] = (await db.query("SELECT 1 FROM students WHERE login = ?", [login])).rows;
+      if (p?.parallelName !== CORE || (!row && !followed.has(campus.toLowerCase()))) {
+        await db.batch([
+          {
+            sql: `INSERT INTO others (login, check_at, pass) VALUES (?, ?, COALESCE((SELECT pass FROM students WHERE login = ?), 0))
+                  ON CONFLICT (login) DO UPDATE SET check_at = excluded.check_at`,
+            params: [login, now() + RECHECK_EVERY, login],
+          },
+          ...forgetStudents("login = ?", [login]),
+        ]);
+        return false;
+      }
       await db.batch([
-        save(
-          "wave = ?, pool = ?, status = ?, level = ?, xp = ?",
-          [text(p?.className), text(p?.parallelName), text(p?.status), int(p?.level), int(p?.expValue)],
-          1,
-        ),
+        { sql: "INSERT OR IGNORE INTO students (login, campus, pass) SELECT login, ?, pass FROM others WHERE login = ?", params: [campus, login] },
+        { sql: "DELETE FROM others WHERE login = ?", params: [login] },
+        save("wave = ?, status = ?, level = ?, xp = ?", [text(p.className), text(p.status), int(p.level), int(p.expValue)], 1),
       ]);
-      if (p?.status !== "ACTIVE") {
+      if (p.status !== "ACTIVE") {
         // What they were doing is over; what they finished stays.
         await db.query(`DELETE FROM student_projects WHERE login = ? AND status IN (${CURRENT.map(() => "?").join(",")})`, [login, ...CURRENT]);
-        return finish(login);
+        await finish(login);
+        return true;
       }
     }
     if (step <= 1) {
@@ -315,15 +344,16 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
       await db.query("UPDATE students SET coalition = COALESCE(?, coalition), coalition_at = ? WHERE login = ?", [coalition, now(), login]);
     }
     await finish(login);
+    return true;
   }
 
-  /** Active core students come back within three days (busy ones in 12 hours), others weekly. */
+  /** Active students come back within three days (busy ones in 12 hours), others weekly. */
   async function finish(login: string): Promise<void> {
     const recent = now() - 14 * DAY;
     await db.query(
       `UPDATE students SET step = 0, synced_at = ?, next_at = ? + CASE
          WHEN COALESCE(seen_at, 0) >= ? THEN ${ACTIVE_EVERY}
-         WHEN status IS NOT 'ACTIVE' OR pool IS NOT '${CORE}' THEN ${RARE_EVERY}
+         WHEN status IS NOT 'ACTIVE' THEN ${RARE_EVERY}
          WHEN COALESCE(last_xp_at, 0) >= ?
            OR EXISTS (SELECT 1 FROM student_projects p WHERE p.login = students.login AND p.status IN (${CURRENT.map(() => "?").join(",")}))
          THEN ${ACTIVE_EVERY} ELSE ${IDLE_EVERY} END
@@ -355,21 +385,30 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
 
     for (;;) {
       // Students close to the three-day promise go first, then whoever is due.
-      const { rows } = await db.query<{ login: string; step: number }>(
-        `SELECT login, step FROM students WHERE next_at <= ?
-         ORDER BY step = 0, COALESCE(synced_at, 0) > ?, next_at, login LIMIT 20`,
-        [now(), now() - IDLE_EVERY + 12 * HOUR],
-      );
-      if (!rows.length) break;
-      for (const { login, step } of rows) {
+      const [known, unknown] = await db.batch([
+        {
+          sql: `SELECT login, step FROM students WHERE next_at <= ?
+                ORDER BY step = 0, COALESCE(synced_at, 0) > ?, next_at, login LIMIT 20`,
+          params: [now(), now() - IDLE_EVERY + 12 * HOUR],
+        },
+        { sql: "SELECT login, 0 AS step FROM others WHERE check_at <= ? ORDER BY check_at, login LIMIT 20", params: [now()] },
+      ]);
+      // Taken in turns, so that neither refreshes nor unread profiles wait for the other to end.
+      const due = Array.from({ length: 20 }, (_, i) => [known!.rows[i], unknown!.rows[i]])
+        .flat()
+        .filter(Boolean) as { login: string; step: number }[];
+      if (!due.length) break;
+      for (const { login, step } of due) {
         try {
-          await student(login, step);
-          result.students++;
+          if (await student(login, step)) result.students++;
         } catch (error) {
           if (error instanceof Stop) throw error;
           // A 404 may also be a fault on our side. Leavers are removed by the complete campus list.
-          const pause = error instanceof Missing ? DAY : HOUR;
-          await db.query("UPDATE students SET next_at = ? WHERE login = ?", [now() + pause, login]);
+          const again = now() + (error instanceof Missing ? DAY : HOUR);
+          await db.batch([
+            { sql: "UPDATE students SET next_at = ? WHERE login = ?", params: [again, login] },
+            { sql: "UPDATE others SET check_at = ? WHERE login = ?", params: [again, login] },
+          ]);
         }
       }
     }

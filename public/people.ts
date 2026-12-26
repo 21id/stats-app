@@ -71,7 +71,7 @@ function panel(row: StudentRow) {
       el("div", {}, el("h2", { class: "mono" }, row.login), row.campus ? el("p", { class: "place" }, emblem(row.campus, 18), cityName(row.campus)) : null),
       el("button", { class: "iconbutton", "aria-label": t("close"), onclick: () => dialog.close() }, icon("x", 18)),
     ),
-    el("p", { class: "muted" }, [row.coalition, row.wave, row.pool].filter(Boolean).join(" · ")),
+    el("p", { class: "muted" }, [row.coalition, row.wave].filter(Boolean).join(" · ")),
     el("dl", { class: "facts" }, facts),
     el("h3", {}, t("current")),
     row.current.length

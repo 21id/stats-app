@@ -13,7 +13,7 @@ import {
   type StudentsPage,
 } from "./shared.ts";
 
-const COLUMN = { login: "s.login", campus: "s.campus", coalition: "s.coalition", wave: "s.wave", pool: "s.pool" };
+const COLUMN = { login: "s.login", campus: "s.campus", coalition: "s.coalition", wave: "s.wave" };
 const marks = (list: readonly unknown[]) => list.map(() => "?").join(",");
 
 export async function students(db: Db, f: Filters): Promise<StudentsPage> {
@@ -60,7 +60,7 @@ export async function students(db: Db, f: Filters): Promise<StudentsPage> {
     ? "r.key"
     : `${column} IS NULL, ${column} ${f.desc ? "DESC" : "ASC"}, s.login`;
   const { rows } = await db.query(
-    `SELECT s.login, s.campus, s.coalition, s.wave, s.pool, s.level, s.xp, s.prp, s.crp, s.coins, s.xp3m, s.synced_at AS syncedAt,
+    `SELECT s.login, s.campus, s.coalition, s.wave, s.level, s.xp, s.prp, s.crp, s.coins, s.xp3m, s.synced_at AS syncedAt,
        (SELECT json_group_array(json_object('id', p.project_id, 'title', j.title, 'status', p.status))
           FROM student_projects p JOIN projects j ON j.id = p.project_id
           WHERE p.login = s.login AND p.status IN (${marks(CURRENT)})) AS current
@@ -72,7 +72,7 @@ export async function students(db: Db, f: Filters): Promise<StudentsPage> {
 
 /** Filter choices, the project list and how fresh the data is. */
 export async function overview(db: Db) {
-  const [facets, projects, dates] = await db.batch([
+  const [facets, projects, dates, unchecked] = await db.batch([
     {
       sql: TEXT_FILTERS.map(
         (key) =>
@@ -83,11 +83,14 @@ export async function overview(db: Db) {
     {
       sql: `SELECT MAX(synced_at) AS updatedAt, MIN(synced_at) AS oldestAt, COUNT(synced_at) AS synced, COUNT(*) AS total FROM students`,
     },
+    { sql: "SELECT COUNT(*) AS n FROM others WHERE check_at = 0" },
   ]);
   return {
     facets: Object.fromEntries(facets!.rows.map((r) => [r.key, JSON.parse(r.list)])) as Record<(typeof TEXT_FILTERS)[number], string[]>,
     projects: JSON.parse(projects!.rows[0]!.list) as { id: number; title: string }[],
     ...(dates!.rows[0] as { updatedAt: number | null; oldestAt: number | null; synced: number; total: number }),
+    /** Listed logins whose profile has not been read yet, so more students may appear. */
+    unchecked: unchecked!.rows[0]!.n as number,
     listedAt: await getMeta<number>(db, "listed_at"),
   };
 }

@@ -9,6 +9,7 @@ export interface Meta {
   projects: { id: number; title: string }[];
   updatedAt: number | null;
   synced: number;
+  unchecked: number;
   total: number;
   demo: boolean;
   me: { login: string; campus: string | null; synced: boolean };

@@ -42,6 +42,23 @@ export const MIGRATIONS = [
       "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID",
     ],
   },
+  {
+    // Only core students are kept. Of everyone else: the login, so it can be skipped, and when to look again.
+    id: "002_core_only",
+    sql: [
+      `CREATE TABLE others (
+        login TEXT PRIMARY KEY, check_at INTEGER NOT NULL DEFAULT 0, pass INTEGER NOT NULL DEFAULT 0
+      ) WITHOUT ROWID`,
+      "CREATE INDEX others_due ON others (check_at)",
+      "INSERT INTO others (login, pass) SELECT login, pass FROM students WHERE pool IS NOT 'Core program'",
+      "DELETE FROM student_projects WHERE login IN (SELECT login FROM others)",
+      "DELETE FROM marks WHERE login IN (SELECT login FROM others)",
+      "DELETE FROM alerts WHERE login IN (SELECT login FROM others)",
+      "DELETE FROM alerts_sent WHERE login IN (SELECT login FROM others)",
+      "DELETE FROM students WHERE login IN (SELECT login FROM others)",
+      "ALTER TABLE students DROP COLUMN pool",
+    ],
+  },
 ];
 
 export async function getMeta<T>(db: Db, key: string): Promise<T | null> {

@@ -83,6 +83,7 @@ function header() {
     ...(meta.demo ? [el("span", { class: "badge" }, t("demo"))] : []),
     el("span", {}, meta.updatedAt ? t("updated", { t: date(meta.updatedAt) }) : t("notUpdated")),
     ...(meta.synced < meta.total ? [el("span", {}, t("coverage", { n: meta.synced, total: meta.total }))] : []),
+    ...(meta.unchecked ? [el("span", {}, t("unchecked", { n: meta.unchecked }))] : []),
   );
 }
 

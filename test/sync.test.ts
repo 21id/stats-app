@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { graphProjects, sync, ACTIVE_EVERY, GRANT_GRACE, RARE_EVERY } from "../src/sync.ts";
+import { graphProjects, sync, ACTIVE_EVERY, GRANT_GRACE, RARE_EVERY, RECHECK_EVERY } from "../src/sync.ts";
+import { MIGRATIONS } from "../src/schema.ts";
 import { RpcError } from "@21id/app/server";
 import { setMark } from "../src/marks.ts";
 import { clock, limited, testDb, upstream } from "./helpers.ts";
@@ -16,8 +17,8 @@ test("a sync stores students, projects and three months of XP", async () => {
   const u = upstream(["alice", "bob"]);
   const c = clock();
   expect(await run(u, c)).toMatchObject({ students: 2 });
-  expect(await rows("SELECT login, campus, coalition, wave, pool, level, xp, prp, crp, coins, xp3m, step, next_at - synced_at AS wait FROM students ORDER BY login")).toEqual(
-    ["alice", "bob"].map((login) => ({ login, campus: "Tashkent", coalition: "Lions", wave: "25_03", pool: "Core program", level: 3, xp: 900, prp: 4, crp: 8, coins: 15, xp3m: 100, step: 0, wait: ACTIVE_EVERY })),
+  expect(await rows("SELECT login, campus, coalition, wave, level, xp, prp, crp, coins, xp3m, step, next_at - synced_at AS wait FROM students ORDER BY login")).toEqual(
+    ["alice", "bob"].map((login) => ({ login, campus: "Tashkent", coalition: "Lions", wave: "25_03", level: 3, xp: 900, prp: 4, crp: 8, coins: 15, xp3m: 100, step: 0, wait: ACTIVE_EVERY })),
   );
   expect(await rows("SELECT id, title FROM projects ORDER BY id")).toEqual([
     { id: 1, title: "C2_SimpleBashUtils" },
@@ -178,4 +179,61 @@ test("a missing coalition, which arrives as a failure, does not hold a student b
   };
   expect(await run(u, clock())).toMatchObject({ students: 1 });
   expect(await rows("SELECT coalition, step, synced_at IS NOT NULL AS done FROM students")).toEqual([{ coalition: null, step: 0, done: 1 }]);
+});
+
+/** The same School 21, with some profiles changed. */
+function profiles(logins: string[], change: (login: string) => object) {
+  const u = upstream(logins);
+  const school = u.school;
+  u.school = async (method, params: any) => {
+    const answer = await school(method, params);
+    return method === "student" ? { ...answer, ...change(params.login) } : answer;
+  };
+  return u;
+}
+const kept = () => rows("SELECT login FROM students ORDER BY login");
+
+test("only core students are kept; others are a bare login, rechecked monthly", async () => {
+  const pools: Record<string, string | null> = { core: "Core program", camp: "Survival camp", intensive: "Intensive Parallel 1", none: null };
+  const u = profiles(Object.keys(pools), (login) => ({ parallelName: pools[login] }));
+  const c = clock();
+  expect(await run(u, c)).toMatchObject({ students: 1 });
+  expect(await kept()).toEqual([{ login: "core" }]);
+  expect(await rows("SELECT DISTINCT login FROM student_projects")).toEqual([{ login: "core" }]);
+  expect(await rows("SELECT * FROM others WHERE login = 'camp'")).toEqual([{ login: "camp", check_at: expect.any(Number), pass: expect.any(Number) }]);
+  // For the others nothing but the profile is read.
+  expect(u.calls.filter((call) => / (camp|intensive|none)$/.test(call))).toEqual(["student camp", "student intensive", "student none"]);
+
+  pools.camp = "Core program";
+  const before = u.calls.length;
+  c.at += RECHECK_EVERY - 3_600_000;
+  await run(u, c);
+  expect(u.calls.slice(before)).not.toContain("student camp");
+  c.at += 2 * 3_600_000;
+  await run(u, c);
+  expect(await kept()).toEqual([{ login: "camp" }, { login: "core" }]);
+  expect(await rows("SELECT login FROM others ORDER BY login")).toEqual([{ login: "intensive" }, { login: "none" }]);
+});
+
+test("a student who is no longer core is deleted with their projects and marks", async () => {
+  let pool = "Core program";
+  const u = profiles(["alice"], () => ({ parallelName: pool }));
+  const c = clock();
+  await run(u, c);
+  await setMark(t.db, "alice", 1, "teammate", c.now());
+  pool = "Intensive Python";
+  c.at += 13 * 3_600_000;
+  await run(u, c);
+  expect(await rows("SELECT login FROM students UNION ALL SELECT login FROM student_projects UNION ALL SELECT login FROM marks")).toEqual([]);
+  expect(await rows("SELECT login FROM others")).toEqual([{ login: "alice" }]);
+});
+
+test("the migration deletes non-core rows stored before", async () => {
+  await t.db.query("DROP TABLE others");
+  await t.db.query("ALTER TABLE students ADD COLUMN pool TEXT");
+  await t.db.query("INSERT INTO students (login, pool) VALUES ('core', 'Core program'), ('camp', 'Survival camp'), ('unread', NULL)");
+  await t.db.query("INSERT INTO student_projects (login, project_id, status) VALUES ('core', 1, 'ACCEPTED'), ('camp', 1, 'ACCEPTED')");
+  for (const sql of MIGRATIONS[1]!.sql) await t.db.query(sql);
+  expect(await rows("SELECT login FROM students UNION ALL SELECT login FROM student_projects")).toEqual([{ login: "core" }, { login: "core" }]);
+  expect(await rows("SELECT login FROM others ORDER BY login")).toEqual([{ login: "camp" }, { login: "unread" }]);
 });

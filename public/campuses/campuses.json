@@ -11,7 +11,6 @@
       "uz_new": "Toşkent",
       "tg": "Тошканд"
     },
-    "country": "Uzbekistan",
     "emblem": "tashkent.webp"
   },
   {
@@ -26,7 +25,6 @@
       "uz_new": "Samarqand",
       "tg": "Самарқанд"
     },
-    "country": "Uzbekistan",
     "emblem": "samarkand.webp"
   },
   {
@@ -41,7 +39,6 @@
       "uz_new": "Anadir",
       "tg": "Анадир"
     },
-    "country": "Russia",
     "emblem": "anadyr.webp"
   },
   {
@@ -56,7 +53,6 @@
       "uz_new": "Belgorod",
       "tg": "Белгород"
     },
-    "country": "Russia",
     "emblem": "belgorod.webp"
   },
   {
@@ -71,7 +67,6 @@
       "uz_new": "Çelyabinsk",
       "tg": "Челябинск"
     },
-    "country": "Russia",
     "emblem": "chelyabinsk.webp"
   },
   {
@@ -86,7 +81,6 @@
       "uz_new": "Ijevsk",
       "tg": "Ижевск"
     },
-    "country": "Russia",
     "emblem": "izhevsk.webp"
   },
   {
@@ -101,7 +95,6 @@
       "uz_new": "Qozon",
       "tg": "Қазон"
     },
-    "country": "Russia",
     "emblem": "kazan.webp"
   },
   {
@@ -116,7 +109,6 @@
       "uz_new": "Kemerovo",
       "tg": "Кемерово"
     },
-    "country": "Russia",
     "emblem": "kemerovo.webp"
   },
   {
@@ -131,7 +123,6 @@
       "uz_new": "Xabarovsk",
       "tg": "Хабаровск"
     },
-    "country": "Russia",
     "emblem": "khabarovsk.webp"
   },
   {
@@ -146,7 +137,6 @@
       "uz_new": "Lipetsk",
       "tg": "Липетск"
     },
-    "country": "Russia",
     "emblem": "lipetsk.webp"
   },
   {
@@ -161,7 +151,6 @@
       "uz_new": "Magadan",
       "tg": "Магадан"
     },
-    "country": "Russia",
     "emblem": "magadan.webp"
   },
   {
@@ -176,7 +165,6 @@
       "uz_new": "Magas",
       "tg": "Магас"
     },
-    "country": "Russia",
     "emblem": "magas.webp"
   },
   {
@@ -191,7 +179,6 @@
       "uz_new": "Moskva",
       "tg": "Маскав"
     },
-    "country": "Russia",
     "emblem": "moscow.webp"
   },
   {
@@ -206,7 +193,6 @@
       "uz_new": "Moskva",
       "tg": "Маскав"
     },
-    "country": "Russia",
     "emblem": "moscow.webp"
   },
   {
@@ -221,7 +207,6 @@
       "uz_new": "Moskva",
       "tg": "Маскав"
     },
-    "country": "Russia",
     "emblem": "moscow.webp"
   },
   {
@@ -236,7 +221,6 @@
       "uz_new": "Moskva",
       "tg": "Маскав"
     },
-    "country": "Russia",
     "emblem": "moscow.webp"
   },
   {
@@ -251,7 +235,6 @@
       "uz_new": "Nijniy Novgorod",
       "tg": "Нижний Новгород"
     },
-    "country": "Russia",
     "emblem": "nizhny-novgorod.webp"
   },
   {
@@ -266,7 +249,6 @@
       "uz_new": "Novosibirsk",
       "tg": "Новосибирск"
     },
-    "country": "Russia",
     "emblem": "novosibirsk.webp"
   },
   {
@@ -281,7 +263,6 @@
       "uz_new": "Novy Urengoy",
       "tg": "Новый Уренгой"
     },
-    "country": "Russia",
     "emblem": "novy-urengoy.webp"
   },
   {
@@ -296,7 +277,6 @@
       "uz_new": "Omsk",
       "tg": "Омск"
     },
-    "country": "Russia",
     "emblem": "omsk.webp"
   },
   {
@@ -311,7 +291,6 @@
       "uz_new": "Perm",
       "tg": "Перм"
     },
-    "country": "Russia",
     "emblem": "perm.webp"
   },
   {
@@ -326,7 +305,6 @@
       "uz_new": "Petropavlovsk-Kamçatskiy",
       "tg": "Петропавловск-Камчатский"
     },
-    "country": "Russia",
     "emblem": "petropavlovsk-kamchatsky.webp"
   },
   {
@@ -341,7 +319,6 @@
       "uz_new": "Ryazan",
       "tg": "Рязан"
     },
-    "country": "Russia",
     "emblem": "ryazan.webp"
   },
   {
@@ -356,7 +333,6 @@
       "uz_new": "Sankt-Peterburg",
       "tg": "Санкт-Петербург"
     },
-    "country": "Russia",
     "emblem": "saint-petersburg.webp"
   },
   {
@@ -371,7 +347,6 @@
       "uz_new": "Saratov",
       "tg": "Саратов"
     },
-    "country": "Russia",
     "emblem": "saratov.webp"
   },
   {
@@ -386,7 +361,6 @@
       "uz_new": "Smolensk",
       "tg": "Смоленск"
     },
-    "country": "Russia",
     "emblem": "smolensk.webp"
   },
   {
@@ -401,7 +375,6 @@
       "uz_new": "Stavropol",
       "tg": "Ставропол"
     },
-    "country": "Russia",
     "emblem": "stavropol.webp"
   },
   {
@@ -416,7 +389,6 @@
       "uz_new": "Surgut",
       "tg": "Сургут"
     },
-    "country": "Russia",
     "emblem": "surgut.webp"
   },
   {
@@ -431,7 +403,6 @@
       "uz_new": "Ufa",
       "tg": "Уфа"
     },
-    "country": "Russia",
     "emblem": "ufa.webp"
   },
   {
@@ -446,7 +417,6 @@
       "uz_new": "Ulan-Ude",
       "tg": "Улан-Удэ"
     },
-    "country": "Russia",
     "emblem": "ulan-ude.webp"
   },
   {
@@ -461,7 +431,6 @@
       "uz_new": "Buyuk Novgorod",
       "tg": "Великий Новгород"
     },
-    "country": "Russia",
     "emblem": "veliky-novgorod.webp"
   },
   {
@@ -476,7 +445,6 @@
       "uz_new": "Vladivostok",
       "tg": "Владивосток"
     },
-    "country": "Russia",
     "emblem": "vladivostok.webp"
   },
   {
@@ -491,7 +459,6 @@
       "uz_new": "Volgograd",
       "tg": "Волгоград"
     },
-    "country": "Russia",
     "emblem": "volgograd.webp"
   },
   {
@@ -506,7 +473,6 @@
       "uz_new": "Yakutsk",
       "tg": "Якутск"
     },
-    "country": "Russia",
     "emblem": "yakutsk.webp"
   },
   {
@@ -521,7 +487,6 @@
       "uz_new": "Yaroslavl",
       "tg": "Ярославл"
     },
-    "country": "Russia",
     "emblem": "yaroslavl.webp"
   },
   {
@@ -536,7 +501,6 @@
       "uz_new": "Yekaterinburg",
       "tg": "Екатеринбург"
     },
-    "country": "Russia",
     "emblem": "yekaterinburg.webp"
   },
   {
@@ -551,7 +515,6 @@
       "uz_new": "Yujno-Saxalinsk",
       "tg": "Южно-Сахалинск"
     },
-    "country": "Russia",
     "emblem": "yuzhno-sakhalinsk.webp"
   },
   {
@@ -566,7 +529,6 @@
       "uz_new": "Minsk",
       "tg": "Минск"
     },
-    "country": "Belarus",
     "emblem": "minsk.webp"
   },
   {
@@ -581,7 +543,6 @@
       "uz_new": "Bişkek",
       "tg": "Бишкек"
     },
-    "country": "Kyrgyzstan",
     "emblem": "bishkek.webp"
   },
   {
@@ -596,7 +557,6 @@
       "uz_new": "Duşanbe",
       "tg": "Душанбе"
     },
-    "country": "Tajikistan",
     "emblem": "dushanbe.webp"
   },
   {
@@ -611,7 +571,6 @@
       "uz_new": "Pekin",
       "tg": "Пекин"
     },
-    "country": "China",
     "emblem": null
   },
   {
@@ -626,7 +585,6 @@
       "uz_new": "Donetsk",
       "tg": "Донецк"
     },
-    "country": null,
     "emblem": "donetsk.webp"
   }
 ]

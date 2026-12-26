@@ -10,7 +10,6 @@ const PROJECTS = [
 ];
 const COALITIONS = ["Lions", "Falcons", "Wolves", "Dolphins"];
 const WAVES = ["24_03_TAS", "24_10_TAS", "25_03_TAS", "25_03_SKD"];
-const POOLS = ["Core program", "Survival camp"];
 const SYLLABLES = ["al", "be", "da", "el", "fa", "gu", "ka", "li", "mo", "na", "ro", "sa", "ti", "ur", "vo", "za"];
 
 export async function seedDemo(db: Db, viewer: string, now: number, size = 600): Promise<void> {
@@ -33,7 +32,6 @@ export async function seedDemo(db: Db, viewer: string, now: number, size = 600):
       campus: wave.endsWith("SKD") ? "Samarkand" : "Tashkent",
       coalition: pick(COALITIONS),
       wave,
-      pool: pick(POOLS),
       level,
       xp: level * 900 + random(900),
       prp: random(30),
@@ -76,8 +74,8 @@ export async function seedDemo(db: Db, viewer: string, now: number, size = 600):
       PROJECTS.map((title, i) => ({ id: i + 1, title, type: i % 4 ? "INDIVIDUAL" : "GROUP", description: "Demo project.", xp: 200 + 50 * i, hours: 20 + 5 * i, at: now })),
     ),
     insert(
-      "students (login, campus, coalition, wave, pool, level, xp, prp, crp, coins, xp3m, synced_at)",
-      "login campus coalition wave pool level xp prp crp coins xp3m synced",
+      "students (login, campus, coalition, wave, level, xp, prp, crp, coins, xp3m, synced_at)",
+      "login campus coalition wave level xp prp crp coins xp3m synced",
       students,
     ),
     insert("student_projects (login, project_id, status, percentage, completed_at)", "login id status pct at", rows),
