@@ -42,3 +42,7 @@ jobs:
         working-directory: stats-app
       - run: bun run test
         working-directory: stats-app
+      - run: bun run brand
+        working-directory: stats-app
+      - run: bash public/brand/security/check.sh .
+        working-directory: stats-app

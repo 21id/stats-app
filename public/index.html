@@ -4,13 +4,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>21 Stats</title>
+    <link rel="icon" href="./brand/logo/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./brand/logo/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./brand/fonts.css" />
+    <link rel="stylesheet" href="./brand/tokens.css" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <header id="top"></header>
-    <main id="view"><p class="state" role="status">…</p></main>
+    <p id="fresh" class="fresh"></p>
+    <main id="view"></main>
+    <dialog id="panel"></dialog>
+    <dialog id="command"></dialog>
     <dialog id="dialog"></dialog>
-    <p id="toast" role="status"></p>
+    <p id="toast" role="status" popover="manual"></p>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
