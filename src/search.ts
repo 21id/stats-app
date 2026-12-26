@@ -1,6 +1,6 @@
 /** Typo-tolerant login search. A campus has a few thousand logins: one pass is instant. */
 
-export const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Edits to turn `a` into the closest prefix of `b` (a swap of neighbours is one), capped at `max + 1`. */
 function prefixDistance(a: string, b: string, max: number): number {

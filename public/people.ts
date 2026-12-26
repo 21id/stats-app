@@ -21,7 +21,7 @@ export function emblem(campus: string, size = 20) {
 
 export const avatar = (login: string) => el("span", { class: "avatar", "aria-hidden": "true" }, login.slice(0, 2).toUpperCase());
 
-export interface CardPerson {
+interface CardPerson {
   login: string;
   level: number | null;
   coalition: string | null;
@@ -111,7 +111,7 @@ export async function preview(login: string, row?: StudentRow) {
   }
 }
 
-export async function contactDialog(login: string, projectId: number, title: string) {
+async function contactDialog(login: string, projectId: number, title: string) {
   const dialog = $<HTMLDialogElement>("dialog");
   const head = () => el("h2", {}, t("contactTitle", { login, project: title }));
   const close = el("button", { class: "ghost", onclick: () => dialog.close() }, t("close"));

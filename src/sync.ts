@@ -6,7 +6,7 @@ import { CURRENT, STATUSES } from "./shared.ts";
 import { forgetStudents, getMeta, metaStatement, setMeta, type Db } from "./schema.ts";
 
 export type School = (method: string, params?: Record<string, unknown>) => Promise<any>;
-export interface SyncDeps {
+interface SyncDeps {
   db: Db;
   school: School;
   /** Campus short names to follow. */
@@ -16,7 +16,7 @@ export interface SyncDeps {
   /** How long one run may take; the platform stops it after 60 s. */
   budgetMs?: number;
 }
-export interface SyncResult {
+interface SyncResult {
   requests: number;
   students: number;
   stopped?: "budget" | "backoff" | "unavailable" | "no_grant";
@@ -32,11 +32,11 @@ const GRAPH_EVERY = DAY;
 const DETAIL_EVERY = 30 * DAY;
 const COALITION_EVERY = 7 * DAY;
 export const ACTIVE_EVERY = 12 * HOUR;
-export const IDLE_EVERY = 3 * DAY;
+const IDLE_EVERY = 3 * DAY;
 /** Everyone who is not an active core student: intensive participants, leavers, graduates. */
 export const RARE_EVERY = 7 * DAY;
 const CORE = "Core program";
-export const XP_WINDOW = 90 * DAY;
+const XP_WINDOW = 90 * DAY;
 /** How long student data is kept, refused to everyone, after the right to read it is lost. */
 export const GRANT_GRACE = 7 * DAY;
 

@@ -99,7 +99,7 @@ export function decodeFilters(query: URLSearchParams): Filters {
   return f;
 }
 
-export interface ProjectRef {
+interface ProjectRef {
   id: number;
   title: string;
   status: Status;
