@@ -1,0 +1,14 @@
+{
+  "name": "21id-stats-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun ../serverless/packages/cli/src/bin.ts dev",
+    "test": "bun test test",
+    "typecheck": "bun ../serverless/node_modules/typescript/bin/tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@21id/app": "file:../serverless/packages/sdk"
+  },
+  "packageManager": "bun@1.5.0"
+}

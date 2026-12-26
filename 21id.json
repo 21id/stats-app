@@ -1,0 +1,7 @@
+{
+  "slug": "stats",
+  "public": "public",
+  "server": "src/server.ts",
+  "schedules": [{ "cron": "* * * * *", "path": "/api/sync" }],
+  "scopes": ["school:students:read", "directory:read", "messages:send"]
+}

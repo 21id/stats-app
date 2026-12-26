@@ -1,0 +1,4 @@
+temp-*
+node_modules/
+.21id/
+.env
