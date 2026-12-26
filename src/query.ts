@@ -92,13 +92,102 @@ export async function overview(db: Db) {
   };
 }
 
+export interface Stats {
+  campuses: { name: string; students: number }[];
+  students: number;
+  active: number;
+  inProgress: number;
+  teammates: number;
+  levels: { level: number; n: number }[];
+  top: { id: number; title: string; n: number }[];
+}
+
+/** The numbers above the table: campus sizes and, for one campus or all, activity, levels and busy projects. */
+export async function stats(db: Db, campus: string | null, now: number): Promise<Stats> {
+  const here = `${VISIBLE} AND (? IS NULL OR s.campus = ?)`;
+  const chosen = [campus, campus];
+  const [campuses, totals, inProgress, teammates, levels, top] = await db.batch([
+    { sql: `SELECT s.campus AS name, COUNT(*) AS students FROM students s WHERE s.campus IS NOT NULL AND ${VISIBLE} GROUP BY s.campus ORDER BY students DESC, name` },
+    { sql: `SELECT COUNT(*) AS students, COALESCE(SUM(s.xp3m > 0), 0) AS active FROM students s WHERE ${here}`, params: chosen },
+    {
+      sql: `SELECT COUNT(*) AS n FROM student_projects p JOIN students s ON s.login = p.login WHERE p.status IN (${marks(CURRENT)}) AND ${here}`,
+      params: [...CURRENT, ...chosen],
+    },
+    {
+      sql: `SELECT COUNT(*) AS n FROM marks m JOIN students s ON s.login = m.login WHERE m.kind = 'teammate' AND m.expires_at > ? AND ${here}`,
+      params: [now, ...chosen],
+    },
+    { sql: `SELECT s.level, COUNT(*) AS n FROM students s WHERE s.level IS NOT NULL AND ${here} GROUP BY s.level ORDER BY s.level`, params: chosen },
+    {
+      sql: `SELECT j.id, j.title, COUNT(*) AS n FROM student_projects p JOIN students s ON s.login = p.login JOIN projects j ON j.id = p.project_id
+            WHERE p.status IN (${marks(CURRENT)}) AND ${here} GROUP BY j.id ORDER BY n DESC, j.title LIMIT 5`,
+      params: [...CURRENT, ...chosen],
+    },
+  ]);
+  return {
+    campuses: campuses!.rows as { name: string; students: number }[],
+    ...(totals!.rows[0] as { students: number; active: number }),
+    inProgress: inProgress!.rows[0]!.n as number,
+    teammates: teammates!.rows[0]!.n as number,
+    levels: levels!.rows as { level: number; n: number }[],
+    top: top!.rows as { id: number; title: string; n: number }[],
+  };
+}
+
+export interface Person {
+  level: number | null;
+  coalition: string | null;
+  campus: string | null;
+}
+
+const PEOPLE_PER_PROJECT = 12;
+
+/** Students on the projects `me` is doing now; those looking for a teammate come first. */
+export interface Matches {
+  projects: { id: number; title: string; status: string; total: number; people: (Person & { login: string; status: string; marks: Kind[] })[] }[];
+}
+
+export async function matches(db: Db, me: string, now: number): Promise<Matches> {
+  const mine = await db.query<{ id: number; title: string; status: string }>(
+    `SELECT j.id, j.title, p.status FROM student_projects p JOIN projects j ON j.id = p.project_id
+     WHERE p.login = ? AND p.status IN (${marks(CURRENT)}) ORDER BY j.title`,
+    [me, ...CURRENT],
+  );
+  if (!mine.rows.length) return { projects: [] };
+  const found = await db.batch(
+    mine.rows.map(({ id }) => ({
+      sql: `SELECT s.login, s.level, s.coalition, s.campus, p.status, COUNT(*) OVER () AS total,
+              (SELECT group_concat(m.kind) FROM marks m WHERE m.login = s.login AND m.project_id = p.project_id AND m.expires_at > ?) AS marked
+            FROM student_projects p JOIN students s ON s.login = p.login
+            WHERE p.project_id = ? AND s.login <> ? AND ${VISIBLE}
+              AND (p.status IN (${marks(CURRENT)}) OR EXISTS (SELECT 1 FROM marks m WHERE m.login = s.login AND m.project_id = p.project_id AND m.expires_at > ?))
+            ORDER BY marked IS NULL, s.campus IS NOT (SELECT campus FROM students WHERE login = ?), s.xp3m DESC, s.login
+            LIMIT ${PEOPLE_PER_PROJECT}`,
+      params: [now, id, me, ...CURRENT, now, me],
+    })),
+  );
+  return {
+    projects: mine.rows.map((project, i) => ({
+      ...project,
+      total: (found[i]!.rows[0]?.total ?? 0) as number,
+      people: found[i]!.rows.map(({ total, marked, ...person }) => ({
+        ...(person as unknown as Person & { login: string; status: string }),
+        marks: (marked ? String(marked).split(",") : []) as Kind[],
+      })),
+    })),
+  };
+}
+
+export type CatalogueItem = { id: number; title: string; type: string | null; xp: number | null; now: number; finished: number; mine: string | null } & Record<Kind, number>;
+
 /** The catalogue with how many students are doing, have done and have marked each project. */
-export async function catalogue(db: Db, now: number) {
+export async function catalogue(db: Db, now: number, me = "") {
   const { rows } = await db.query<{ list: string }>(
     `SELECT json_group_array(json_object('id', id, 'title', title, 'type', type, 'xp', xp, 'now', doing, 'finished', finished,
-        'teammate', teammate, 'reviewer', reviewer, 'can_review', can_review)) AS list
+        'teammate', teammate, 'reviewer', reviewer, 'can_review', can_review, 'mine', mine)) AS list
      FROM (
        SELECT j.id, j.title, j.type, j.xp,
+         (SELECT status FROM student_projects WHERE login = ? AND project_id = j.id) AS mine,
          COALESCE(p.doing, 0) AS doing, COALESCE(p.finished, 0) AS finished,
          ${KINDS.map((k) => `COALESCE(m.${k}, 0) AS ${k}`).join(", ")}
        FROM projects j
@@ -108,14 +197,23 @@ export async function catalogue(db: Db, now: number) {
                   FROM marks JOIN students s USING (login) WHERE expires_at > ? AND ${VISIBLE} GROUP BY project_id) m ON m.project_id = j.id
        ORDER BY doing DESC, j.title
      )`,
-    [...CURRENT, now],
+    [me, ...CURRENT, now],
   );
-  return JSON.parse(rows[0]!.list) as ({ id: number; title: string; type: string | null; xp: number | null; now: number; finished: number } & Record<Kind, number>)[];
+  return JSON.parse(rows[0]!.list) as CatalogueItem[];
 }
 
 const LIST_LIMIT = 500;
 
-export async function project(db: Db, id: number, me: string, now: number) {
+export interface ProjectData {
+  people: Record<string, Person>;
+  project: { id: number; title: string; type: string | null; description: string | null; xp: number | null; hours: number | null };
+  now: { total: number; rows: { login: string; status: string }[] };
+  finished: { total: number; rows: { login: string; percentage: number | null }[] };
+  marks: { login: string; kind: Kind; expiresAt: number }[];
+  myStatus: string | null;
+}
+
+export async function project(db: Db, id: number, me: string, now: number): Promise<ProjectData | null> {
   const [info, doing, finished, marked, mine] = await db.batch([
     { sql: "SELECT id, title, type, description, xp, hours FROM projects WHERE id = ?", params: [id] },
     {
@@ -137,10 +235,17 @@ export async function project(db: Db, id: number, me: string, now: number) {
     { sql: "SELECT status FROM student_projects WHERE login = ? AND project_id = ?", params: [me, id] },
   ]);
   if (!info!.rows[0]) return null;
+  // What the cards show about each listed student, once per login.
+  const logins = [...new Set([...doing!.rows, ...finished!.rows, ...marked!.rows].map((r) => r.login as string))];
+  const people = await db.query<Person & { login: string }>(
+    "SELECT login, level, coalition, campus FROM students WHERE login IN (SELECT value FROM json_each(?))",
+    [JSON.stringify(logins)],
+  );
   return {
+    people: Object.fromEntries(people.rows.map(({ login, ...p }) => [login, p])) as Record<string, Person>,
     project: info!.rows[0] as { id: number; title: string; type: string | null; description: string | null; xp: number | null; hours: number | null },
-    now: { total: doing!.rows[0]?.total ?? 0, rows: doing!.rows.map(({ total, ...r }) => r) },
-    finished: { total: finished!.rows[0]?.total ?? 0, rows: finished!.rows.map(({ total, ...r }) => r) },
+    now: { total: (doing!.rows[0]?.total ?? 0) as number, rows: doing!.rows.map(({ total, ...r }) => r) as ProjectData["now"]["rows"] },
+    finished: { total: (finished!.rows[0]?.total ?? 0) as number, rows: finished!.rows.map(({ total, ...r }) => r) as ProjectData["finished"]["rows"] },
     marks: marked!.rows as { login: string; kind: Kind; expiresAt: number }[],
     myStatus: (mine!.rows[0]?.status as string | undefined) ?? null,
   };

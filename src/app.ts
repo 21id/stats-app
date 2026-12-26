@@ -2,7 +2,7 @@
 import type { Session } from "@21id/app/server";
 import { seedDemo } from "./demo.ts";
 import { alertsEnabled, myMarks, removeMark, sendAlerts, setAlerts, setMark } from "./marks.ts";
-import { catalogue, overview, project, students } from "./query.ts";
+import { catalogue, matches, overview, project, stats, students } from "./query.ts";
 import { getMeta, MIGRATIONS, VISIBLE, type Db } from "./schema.ts";
 import { CONTACTS, decodeFilters, KINDS, type Contact, type Kind } from "./shared.ts";
 import { sync, type School } from "./sync.ts";
@@ -93,7 +93,9 @@ export function createApp(deps: Deps) {
       });
     }
     if (method === "GET" && path === "/api/students") return json(await students(db, decodeFilters(url.searchParams)));
-    if (method === "GET" && path === "/api/projects") return json({ projects: await catalogue(db, now()) });
+    if (method === "GET" && path === "/api/projects") return json({ projects: await catalogue(db, now(), login) });
+    if (method === "GET" && path === "/api/overview") return json(await stats(db, url.searchParams.get("campus")?.slice(0, 64) || null, now()));
+    if (method === "GET" && path === "/api/matches") return json(await matches(db, login, now()));
 
     const one = /^\/api\/projects\/(\d{1,9})$/.exec(path);
     if (method === "GET" && one) {

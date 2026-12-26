@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { graphProjects, sync, ACTIVE_EVERY, GRANT_GRACE } from "../src/sync.ts";
+import { graphProjects, sync, ACTIVE_EVERY, GRANT_GRACE, RARE_EVERY } from "../src/sync.ts";
 import { RpcError } from "@21id/app/server";
 import { setMark } from "../src/marks.ts";
 import { clock, limited, testDb, upstream } from "./helpers.ts";
@@ -155,8 +155,27 @@ test("a lost grant keeps data for seven days, then deletes it; a returned one is
   expect(await rows("SELECT login FROM students")).toEqual([{ login: "alice" }]);
 });
 
-test("project nodes are found anywhere in the graph, courses are not", () => {
-  expect(graphProjects({ a: [{ b: { entityType: "PROJECT", entityId: 5, handle: "X" } }, { entityType: "COURSE", entityId: 6, title: "C" }] })).toEqual([
-    { id: 5, title: "X" },
-  ]);
+test("projects come from the graph's items; courses do not", async () => {
+  expect(graphProjects(await upstream([]).school("projects.graph"))).toEqual([{ id: 1, title: "C2" }]);
+});
+
+test("only the profile of a student who is not active is read, and only weekly", async () => {
+  const u = upstream(["alice"]);
+  const school = u.school;
+  u.school = async (method, params) => {
+    const answer = await school(method, params);
+    return method === "student" ? { ...answer, status: "EXPELLED" } : answer;
+  };
+  await run(u, clock());
+  expect(u.calls.filter((call) => call.startsWith("student"))).toEqual(["student alice"]);
+  expect(await rows("SELECT next_at - synced_at AS wait, step FROM students")).toEqual([{ wait: RARE_EVERY, step: 0 }]);
+});
+
+test("a missing coalition, which arrives as a failure, does not hold a student back", async () => {
+  const u = upstream(["alice"]);
+  u.fault = (method) => {
+    if (method === "studentCoalition") throw new RpcError("upstream_error", "School 21 API unavailable", 502);
+  };
+  expect(await run(u, clock())).toMatchObject({ students: 1 });
+  expect(await rows("SELECT coalition, step, synced_at IS NOT NULL AS done FROM students")).toEqual([{ coalition: null, step: 0, done: 1 }]);
 });

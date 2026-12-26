@@ -26,7 +26,7 @@ bun test && bun run typecheck
    - `TEMPLATE_REVIEW`: `Let's talk about a peer review of {{project}}.`
    - `TEMPLATE_QUESTION`: `I have a question about {{project}}.`
    - `TEMPLATE_ALERT`: `New mark on {{project}} matches yours. See 21 Stats.`
-4. Optionally set `CAMPUSES` (short names, default `Tashkent,Samarkand`). Never set `DEMO`.
+4. Optionally set `CAMPUSES` (city names, default `Tashkent,Samarkand`). Never set `DEMO`.
 
 A button without a stored template is not shown.
 
@@ -34,30 +34,32 @@ A button without a stored template is not shown.
 
 A schedule calls `/api/sync` every minute. A run makes School 21 requests one at a time, at least 1.05 s
 apart, for up to 45 s, and saves after each one, so the next run continues where this one stopped.
-Students with current projects, XP in the last 14 days or a recent visit are refreshed every 12 hours,
-everyone else every 3 days. On 429 the sync backs off (longer each time, up to an hour, or as long as
-asked). The list of students is read every 12 hours; a student missing from a complete list, or answered
-with 404, is only tried again later. Students of a campus removed from `CAMPUSES` are deleted at the
-next listing. Expelled and blocked students are hidden everywhere.
+The list of students is read every 12 hours, 1000 logins a page. It includes past intensive participants,
+so for a student who is not `ACTIVE` only the profile is read. Active core students with current projects,
+XP in the last 14 days or a recent visit are refreshed every 12 hours, other active core students every
+3 days, everyone else weekly. A student missing from a complete list, or answered with 404, is only tried
+again later. Students of a campus removed from `CAMPUSES` are deleted at the next listing. Expelled and
+blocked students are hidden everywhere.
 
 If `school:students:read` is withdrawn (or the app is unlisted), the next run notices it, every page is
 refused, and after 7 days the student data, marks and alert choices are deleted. The page shows when the data was last updated.
 
-### Size of one full sync, 3000 students
+### Size of a sync
 
-| Requests | Count |
-|---|---:|
-| Campus list | 1 |
-| Permission check, one per run (about 400 runs) | ~400 |
-| Student lists (1000 per page, plus the closing empty page) | 4 |
-| Project graph | 1 |
-| Profile, projects, points, XP history, coalition per student | 15 000 |
-| Project details (about 200 projects, refreshed monthly) | ~200 |
-| **Total** | **~15 600** |
+For 17,334 listed logins (Tashkent 11,711, Samarkand 5,623), assuming 3,000 of them are active core students:
 
-A run fits about 38 requests, so the first full sync takes about 6.7 hours (longer if School 21 answers
-slower than a second). Later refreshes skip the coalition for a week. Even if all 3000 students are
-active, a day needs about 24 000 requests, under the limit of 50 000.
+| Requests | First sync | Every day after |
+|---|---:|---:|
+| Permission check, one per run | ~800 | 1,440 |
+| Student lists (1000 per page) | ~19 | ~40 |
+| Project graph and project details | ~200 | ~10 |
+| Profile, projects, points, XP history of active core students | 12,000 | up to 24,000 |
+| Coalition of active students, weekly | 3,000 | ~430 |
+| Profile of everyone else | ~14,300 | ~2,100 |
+| **Total** | **~30,500** | **up to ~28,000** |
+
+A run fits about 38 requests, so the first full sync takes about 14 hours (longer if School 21 answers
+slower than a second). A day stays under the limit of 50,000.
 
 ## Limits to know
 

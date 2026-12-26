@@ -80,7 +80,7 @@ function app(user: string | null, over: Partial<Deps> = {}) {
 test("nothing is returned without sign-in", async () => {
   await seed();
   const { call } = app(null);
-  for (const [path, method] of [["/meta", "GET"], ["/students", "GET"], ["/projects", "GET"], ["/projects/1", "GET"], ["/contact/boris", "GET"], ["/marks", "PUT"], ["/alerts", "PUT"], ["/contact", "POST"]])
+  for (const [path, method] of [["/overview", "GET"], ["/matches", "GET"], ["/meta", "GET"], ["/students", "GET"], ["/projects", "GET"], ["/projects/1", "GET"], ["/contact/boris", "GET"], ["/marks", "PUT"], ["/alerts", "PUT"], ["/contact", "POST"]])
     expect(await call(path!, method)).toEqual({ status: 401, body: { error: "sign_in" } });
 });
 
@@ -88,7 +88,7 @@ test("nothing is served once the grant is lost", async () => {
   await seed();
   await t.db.query("INSERT INTO meta (key, value) VALUES ('grant_lost_at', '1')");
   const { call } = app("marina");
-  for (const path of ["/meta", "/students", "/projects", "/projects/1", "/contact/boris"])
+  for (const path of ["/meta", "/overview", "/matches", "/students", "/projects", "/projects/1", "/contact/boris"])
     expect(await call(path)).toEqual({ status: 503, body: { error: "no_access" } });
 });
 
@@ -101,6 +101,17 @@ test("expelled students are hidden from the table, marks, counts and contact", a
   expect((await call("/projects/1")).body).toMatchObject({ marks: [], finished: { total: 0 } });
   expect((await call("/projects")).body.projects.find((p: any) => p.id === 1)).toMatchObject({ finished: 0, can_review: 0 });
   expect((await call("/contact/boris")).status).toBe(404);
+  expect((await call("/overview")).body).toMatchObject({ students: 2, teammates: 0, campuses: [{ name: "Tashkent", students: 2 }] });
+  expect((await call("/matches")).body.projects[0].people.map((p: any) => p.login)).toEqual(["maksim"]);
+});
+
+test("matching lists others on my current projects, teammate seekers first", async () => {
+  await seed();
+  await setMark(t.db, "maksim", 1, "teammate", NOW);
+  const { projects } = (await app("marina").call("/matches")).body;
+  expect(projects.map((p: any) => p.title)).toEqual(["Bash"]);
+  expect(projects[0].people).toEqual([{ login: "maksim", level: 3, coalition: "Lions", campus: "Tashkent", status: "IN_PROGRESS", marks: ["teammate"] }]);
+  expect((await app("marina").call("/overview?campus=Samarkand")).body).toMatchObject({ students: 0, inProgress: 0, teammates: 0 });
 });
 
 test("sync runs only on the platform's schedule", async () => {

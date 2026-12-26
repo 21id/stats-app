@@ -33,6 +33,9 @@ const DETAIL_EVERY = 30 * DAY;
 const COALITION_EVERY = 7 * DAY;
 export const ACTIVE_EVERY = 12 * HOUR;
 export const IDLE_EVERY = 3 * DAY;
+/** Everyone who is not an active core student: intensive participants, leavers, graduates. */
+export const RARE_EVERY = 7 * DAY;
+const CORE = "Core program";
 export const XP_WINDOW = 90 * DAY;
 /** How long student data is kept, refused to everyone, after the right to read it is lost. */
 export const GRANT_GRACE = 7 * DAY;
@@ -59,22 +62,23 @@ const time = (value: unknown) => {
   return Number.isNaN(ms) ? null : ms;
 };
 
-/** Project nodes anywhere in the graph answer, whose nesting is not documented. */
+/** The part of `/v1/graph` that is read; `code` names a project until a student's list gives its title. */
+interface Graph {
+  nodes?: { items?: { code?: string; entityType?: string; entityId?: number }[] }[];
+}
+
 export function graphProjects(graph: unknown): { id: number; title: string }[] {
   const found = new Map<number, string>();
-  const walk = (node: unknown) => {
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (!node || typeof node !== "object") return;
-    const o = node as Record<string, unknown>;
-    const type = String(o.entityType ?? "").toUpperCase();
-    const id = Number(o.projectId ?? (type === "COURSE" ? NaN : type === "PROJECT" ? o.entityId : o.id));
-    const title = text(o.title) ?? text(o.projectName) ?? text(o.name) ?? text(o.handle);
-    if (Number.isInteger(id) && id > 0 && title) found.set(id, title);
-    Object.values(o).forEach(walk);
-  };
-  walk(graph);
+  for (const node of (graph as Graph | null)?.nodes ?? [])
+    for (const item of node.items ?? []) {
+      const title = text(item.code);
+      if (item.entityType?.toUpperCase() === "PROJECT" && item.entityId && title) found.set(item.entityId, title);
+    }
   return [...found].map(([id, title]) => ({ id, title }));
 }
+
+/** School 21 calls a campus "21 Samarkand"; it is kept and shown by its city. */
+const city = (name: string) => name.replace(/^21\s+/, "");
 
 export async function sync(deps: SyncDeps): Promise<SyncResult> {
   const { db, school, campuses } = deps;
@@ -98,7 +102,8 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
   let last = -Infinity;
   let failures = 0;
 
-  async function call(method: string, params?: Record<string, unknown>): Promise<any> {
+  /** A failure of an `optional` read says nothing about the health of School 21. */
+  async function call(method: string, params?: Record<string, unknown>, optional = false): Promise<any> {
     for (let attempt = 0; ; attempt++) {
       const wait = Math.max(0, last + PACE_MS - now());
       // Leave room for the request itself.
@@ -130,7 +135,7 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
           throw new Stop("no_grant");
         }
         // Three failures in a row: School 21 or 21ID is down, try on a later run.
-        if (++failures >= 3) throw new Stop("unavailable");
+        if (!optional && ++failures >= 3) throw new Stop("unavailable");
         throw error;
       }
     }
@@ -142,10 +147,10 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
       const done = await getMeta<number>(db, "listed_at");
       if (done && now() - done < LIST_EVERY) return;
       const all: any[] = (await call("campuses"))?.campuses ?? [];
-      const wanted = new Set(campuses.map((c) => c.toLowerCase()));
+      const wanted = new Set(campuses.map((c) => city(c).toLowerCase()));
       const chosen = all
-        .filter((c) => wanted.has(String(c.shortName).toLowerCase()))
-        .map((c) => ({ id: String(c.id), name: String(c.shortName) }));
+        .map((c) => ({ id: String(c.id), name: city(String(c.shortName)) }))
+        .filter((c) => wanted.has(c.name.toLowerCase()));
       if (!chosen.length) return;
       listing = { pass: now(), campuses: chosen, index: 0, offset: 0, seen: 0 };
       await setMeta(db, "listing", listing);
@@ -174,7 +179,7 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
       await db.batch(statements);
       listing = next;
     }
-    const followed = JSON.stringify(campuses.map((c) => c.toLowerCase()));
+    const followed = JSON.stringify(campuses.map((c) => city(c).toLowerCase()));
     await db.batch([
       // Students of a campus that is no longer followed.
       ...forgetStudents("lower(campus) NOT IN (SELECT value FROM json_each(?))", [followed]),
@@ -196,7 +201,7 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
     await db.batch([
       {
         sql: `INSERT INTO projects (id, title) SELECT value ->> 'id', value ->> 'title' FROM json_each(?) WHERE true
-              ON CONFLICT (id) DO UPDATE SET title = excluded.title`,
+              ON CONFLICT (id) DO NOTHING`,
         params: [JSON.stringify(projects)],
       },
       metaStatement("graph_at", now()),
@@ -206,7 +211,7 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
   async function projectDetail(id: number): Promise<void> {
     let detail: any = null;
     try {
-      detail = await call("project", { projectId: id });
+      detail = await call("project", { projectId: id }, true);
     } catch (error) {
       if (error instanceof Stop) throw error;
     }
@@ -217,7 +222,10 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
     );
   }
 
-  /** The five reads of one student. Each commits its data together with the next step number. */
+  /**
+   * The five reads of one student. Each commits its data together with the next step number.
+   * For a student who is not active only the profile is read.
+   */
   async function student(login: string, step: number): Promise<void> {
     const save = (assignments: string, values: (string | number | null)[], next: number) => ({
       sql: `UPDATE students SET ${assignments}${assignments && ", "}step = ? WHERE login = ?`,
@@ -232,6 +240,11 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
           1,
         ),
       ]);
+      if (p?.status !== "ACTIVE") {
+        // What they were doing is over; what they finished stays.
+        await db.query(`DELETE FROM student_projects WHERE login = ? AND status IN (${CURRENT.map(() => "?").join(",")})`, [login, ...CURRENT]);
+        return finish(login);
+      }
     }
     if (step <= 1) {
       const projects: any[] = [];
@@ -260,7 +273,7 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
         },
         {
           sql: `INSERT INTO projects (id, title, type) SELECT value ->> 'id', value ->> 'title', value ->> 'type' FROM json_each(?) WHERE true
-                ON CONFLICT (id) DO UPDATE SET type = COALESCE(projects.type, excluded.type)`,
+                ON CONFLICT (id) DO UPDATE SET title = excluded.title, type = COALESCE(projects.type, excluded.type)`,
           params: [json],
         },
         save("", [], 2),
@@ -278,7 +291,7 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
       let latest: number | null = null;
       for (let offset = 0; ; offset += PAGE) {
         const answer = await call("studentXpHistory", { login, limit: PAGE, offset });
-        const page: any[] = answer?.expHistory ?? answer?.xpHistory ?? [];
+        const page: any[] = answer?.expHistory ?? [];
         for (const entry of page) {
           const at = time(entry?.accrualDateTime);
           if (at === null) continue;
@@ -293,22 +306,25 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
     if (!row?.coalition_at || now() - row.coalition_at >= COALITION_EVERY) {
       let coalition: string | null = null;
       try {
-        coalition = text((await call("studentCoalition", { login }))?.name);
+        coalition = text((await call("studentCoalition", { login }, true))?.name);
       } catch (error) {
-        // No coalition yet is not a missing student.
-        if (!(error instanceof Missing)) throw error;
+        // School 21 answers a student without a coalition with an empty body, which the platform
+        // reports as a failure. Neither that nor a 404 may hold back the rest of the student.
+        if (error instanceof Stop) throw error;
       }
-      await db.query("UPDATE students SET coalition = ?, coalition_at = ? WHERE login = ?", [coalition, now(), login]);
+      await db.query("UPDATE students SET coalition = COALESCE(?, coalition), coalition_at = ? WHERE login = ?", [coalition, now(), login]);
     }
     await finish(login);
   }
 
-  /** Active students come back sooner; nobody waits longer than three days. */
+  /** Active core students come back within three days (busy ones in 12 hours), others weekly. */
   async function finish(login: string): Promise<void> {
     const recent = now() - 14 * DAY;
     await db.query(
       `UPDATE students SET step = 0, synced_at = ?, next_at = ? + CASE
-         WHEN COALESCE(last_xp_at, 0) >= ? OR COALESCE(seen_at, 0) >= ?
+         WHEN COALESCE(seen_at, 0) >= ? THEN ${ACTIVE_EVERY}
+         WHEN status IS NOT 'ACTIVE' OR pool IS NOT '${CORE}' THEN ${RARE_EVERY}
+         WHEN COALESCE(last_xp_at, 0) >= ?
            OR EXISTS (SELECT 1 FROM student_projects p WHERE p.login = students.login AND p.status IN (${CURRENT.map(() => "?").join(",")}))
          THEN ${ACTIVE_EVERY} ELSE ${IDLE_EVERY} END
        WHERE login = ?`,
