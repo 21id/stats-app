@@ -9,7 +9,7 @@ permissions: {}
 
 env:
   # The commit of 21id/serverless to build against.
-  SERVERLESS_REF: "fe0329f85500a3a0acba77f57dc9e7c67f32a153"
+  SERVERLESS_REF: "da902cc97ccf90bf2b07a97a3b397842568c28ec"
 
 concurrency:
   group: ci-${{ github.ref }}
