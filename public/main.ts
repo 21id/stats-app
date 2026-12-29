@@ -107,6 +107,7 @@ async function render() {
   }
   header();
   view.dataset.view = name;
+  const draw = ++state.draws;
   try {
     if (name === "projects") await projectsView(view);
     else if (name === "project") await projectView(view);
@@ -115,6 +116,8 @@ async function render() {
     else await studentsView(view);
     reveal(view);
   } catch {
+    // The student has moved on: the newer draw owns the page.
+    if (draw !== state.draws) return;
     delete view.dataset.filled;
     view.replaceChildren(el("div", { class: "empty" }, el("p", {}, t("failed")), el("button", { class: "primary", onclick: () => state.render() }, t("retry"))));
   }

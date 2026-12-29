@@ -18,8 +18,8 @@ const filled = (view: HTMLElement, ...nodes: (Node | string)[]) => {
   view.replaceChildren(...nodes);
   reveal(view);
 };
-/** A slow answer must not replace the page the student has moved to. */
-const here = () => location.search;
+/** A slow answer must not replace a newer draw, of this page or of another. */
+const here = () => state.draws;
 
 const counts = (p: Item) =>
   el(

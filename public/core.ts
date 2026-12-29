@@ -26,6 +26,8 @@ export const state = {
   lang: "en" as Lang,
   /** Draws the current address again. */
   render: async () => {},
+  /** Counts the draws: an answer that arrives for an older one is dropped. */
+  draws: 0,
 };
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;

@@ -7,8 +7,9 @@ import { openPage, type Element_ } from "./page.ts";
 
 let t: Awaited<ReturnType<typeof testDb>>;
 let page: ReturnType<typeof openPage>;
-const requests: string[] = [];
-let broken: ((path: string) => Response | undefined) | undefined;
+let asked = 0;
+let pending = 0;
+let broken: ((path: string) => Response | Promise<Response> | undefined) | undefined;
 let refused: { code?: string } | undefined;
 
 const kv = new Map<string, unknown>();
@@ -30,14 +31,30 @@ mock.module(sdk, () => ({
     return {
       user: {},
       fetch: async (path: string, init?: RequestInit) => {
-        requests.push(`${init?.method ?? "GET"} ${path}`);
-        return broken?.(path) ?? app(new Request(`https://stats.example${path}`, init));
+        asked++;
+        pending++;
+        try {
+          if (process.env.SLOW) await Bun.sleep(Number(process.env.SLOW));
+          const response = await (broken?.(path) ?? app(new Request(`https://stats.example${path}`, init)));
+          // Read whole here, so the page has nothing left to wait for once no request is open.
+          return new Response(await response.text(), response);
+        } finally {
+          pending--;
+        }
       },
     };
   },
 }));
 
-const sleep = (ms = 60) => Bun.sleep(ms);
+/** Waits until no request is open and the page had its turns to ask for the next one. */
+const settle = async () => {
+  for (let quiet = 0; quiet < 3; quiet = pending ? 0 : quiet + 1) await Bun.sleep(1);
+};
+/** After typing: the page asks only once its own pause has passed. */
+const debounced = async () => {
+  for (const before = asked; asked === before; ) await Bun.sleep(5);
+  await settle();
+};
 const view = () => page.byId("view");
 const text = () => view().textContent;
 const find = (selector: string, root: Element_ = page.body) => root.querySelectorAll(selector);
@@ -48,33 +65,33 @@ const button = (label: string, root: Element_ = page.body) => {
 };
 const press = async (label: string, root?: Element_) => {
   button(label, root).click();
-  await sleep();
+  await settle();
 };
 const change = async (node: Element_, value: string | boolean) => {
   if (typeof value === "boolean") node.checked = value;
   else node.value = value;
   node.onchange({ target: node, currentTarget: node });
-  await sleep();
+  await settle();
 };
 const query = () => new URLSearchParams(page.location.search);
 const goTo = async (search: string) => {
   history.pushState(null, "", search || "/");
   page.window.dispatchEvent(new Event("popstate"));
-  await sleep(120);
+  await settle();
 };
 const key = async (init: object) => {
   page.window.dispatchEvent(Object.assign(new Event("keydown"), init));
-  await sleep(20);
+  await settle();
 };
 
 beforeAll(async () => {
   t = await testDb();
   page = openPage("https://stats.example/");
   await import("../public/main.ts" as string);
-  for (let i = 0; i < 200 && !find(".pager").length; i++) await sleep(20);
+  await settle();
 });
 afterAll(async () => {
-  await sleep(300);
+  await settle();
   page.close();
   t.close();
 });
@@ -94,10 +111,10 @@ test("campus, level and number tiles narrow the list and live in the address", a
   await press(find(".campus", view())[0]!.textContent);
   expect(query().get("campus")).toBeNull();
   find(".histogram", view())[0]!.children[2]!.click();
-  await sleep();
+  await settle();
   expect(page.location.search).toContain("level");
   find(".stats", view())[0]!.children[2]!.click();
-  await sleep();
+  await settle();
   expect(page.location.search).toContain("IN_PROGRESS");
   await press("Reset");
   expect(page.location.search).toBe("");
@@ -132,10 +149,10 @@ test("filters: checkboxes, ranges, sorting, search and pages", async () => {
   const header = () => find('[data-sort="level"]', view())[0]!;
   header().focus();
   header().click();
-  await sleep();
+  await settle();
   expect(page.document.activeElement).toBe(header());
   header().click();
-  await sleep();
+  await settle();
   await press("Next");
   expect(query().get("page")).toBe("2");
   await press("Back");
@@ -145,7 +162,7 @@ test("filters: checkboxes, ranges, sorting, search and pages", async () => {
   search.focus();
   search.value = "zzzzzzzz";
   search.oninput({ target: search });
-  await sleep(400);
+  await debounced();
   expect(text()).toContain("Nothing matches");
   await press("Reset", view().querySelector(".results")!);
   expect(find("tr", view()).length).toBe(51);
@@ -155,7 +172,7 @@ test("on a phone the filters open as a sheet and close again", async () => {
   await press("Filters", view().querySelector(".searchrow")!);
   expect(page.document.documentElement.classList.contains("sheet-open")).toBe(true);
   view().querySelector(".scrim")!.click();
-  await sleep();
+  await settle();
   expect(page.document.documentElement.classList.contains("sheet-open")).toBe(false);
 });
 
@@ -167,7 +184,7 @@ test("saved views and columns are kept on this device", async () => {
   form.onsubmit();
   find("input", dialog)[0]!.value = " My view ";
   form.onsubmit();
-  await sleep();
+  await settle();
   expect(localStorage.getItem("stats:views")).toContain("My view");
   await press("Everyone");
   await press("My view");
@@ -194,7 +211,7 @@ test("saved views and columns are kept on this device", async () => {
 test("a row opens the side panel, from which a message is sent once", async () => {
   const row = find("tr", view()).find((node) => node.dataset.flip && node.dataset.flip !== "viewer" && node.textContent.includes("C"))!;
   row.onclick({ target: row });
-  await sleep();
+  await settle();
   const panel = page.byId("panel");
   expect(panel.open).toBe(true);
   expect(panel.textContent).toContain(row.dataset.flip!);
@@ -204,7 +221,7 @@ test("a row opens the side panel, from which a message is sent once", async () =
   expect(panel.open).toBe(false);
   // The phone layout has cards instead of rows.
   find(".cards", view())[0]!.querySelector(".who")!.click();
-  await sleep();
+  await settle();
   expect(panel.open).toBe(true);
   panel.close();
 });
@@ -224,29 +241,29 @@ test("the command palette finds pages, projects and students from the keyboard",
   arrow("x");
   input.value = "qqqqqq";
   input.oninput();
-  await sleep(350);
+  await debounced();
   expect(options()[0]!.textContent).toBe("Nothing found");
   arrow("Enter");
   broken = (path) => (path.startsWith("/api/students?q=") ? Response.json({}, { status: 500 }) : undefined);
   input.value = "ali";
   input.oninput();
-  await sleep(350);
+  await debounced();
   expect(options()[0]!.textContent).toBe("Nothing found");
   broken = undefined;
   input.value = "simple";
   input.oninput();
-  await sleep(350);
+  await debounced();
   options().find((node) => node.textContent.includes("SimpleBash"))!.click();
-  await sleep(150);
+  await settle();
   expect(query().get("view")).toBe("project");
 
   await press("Search students and projects", page.byId("top"));
   const second = find("input", dialog)[0]!;
   second.value = "al";
   second.oninput();
-  await sleep(350);
+  await debounced();
   find("li", dialog)[0]!.click();
-  await sleep();
+  await settle();
   expect(page.byId("panel").open).toBe(true);
   page.byId("panel").close();
   await key({ ctrlKey: true, code: "KeyK", preventDefault() {} });
@@ -270,7 +287,7 @@ test("projects: the catalogue filters, and a project takes and drops the student
   await goTo("?view=project&id=2");
   const yours = () => view().querySelector(".yours")!;
   await press("Need a teammate", yours());
-  await sleep(150);
+  await settle();
   expect(find('[aria-pressed="true"]', yours()).length).toBe(1);
   await press("Renew", yours());
   await goTo("?view=me");
@@ -280,7 +297,7 @@ test("projects: the catalogue filters, and a project takes and drops the student
   await change(toggle, true);
   expect(find("input", view().querySelector(".alerts")!)[0]!.checked).toBe(true);
   await press("Remove", view());
-  await sleep(150);
+  await settle();
   expect(find(".markcard", view()).length).toBe(0);
 });
 
@@ -290,7 +307,7 @@ test("long lists open in full, and matching shows people on the same projects", 
   if (all) {
     const before = find(".person", view()).length;
     all.click();
-    await sleep(150);
+    await settle();
     expect(find(".person", view()).length).toBeGreaterThan(before);
   }
   await goTo("?view=match");
@@ -299,27 +316,27 @@ test("long lists open in full, and matching shows people on the same projects", 
   // A card knows less than a table row: the row is read by login, and a failure is said.
   const who = find(".person", view())[0]!.querySelector(".who")!;
   who.click();
-  await sleep();
+  await settle();
   expect(page.byId("panel").open).toBe(true);
   page.byId("panel").close();
   for (const answer of [() => Response.json({ total: 0, page: 1, rows: [] }), () => Response.json({}, { status: 500 })]) {
     page.byId("toast").textContent = "";
     broken = (path) => (path.startsWith("/api/students?q=") ? answer() : undefined);
     who.click();
-    await sleep();
+    await settle();
     expect([page.byId("panel").open, page.byId("toast").textContent]).toEqual([false, "Could not load. Try again."]);
   }
   broken = undefined;
 
   // Writing to someone: the dialog asks first, then sends one message per key.
   find(".write", view())[0]!.click();
-  await sleep(120);
+  await settle();
   const dialog = page.byId("dialog");
   expect(dialog.open).toBe(true);
   const send = find(".primary", dialog)[0];
   if (send) {
     send.click();
-    await sleep();
+    await settle();
     expect(dialog.open).toBe(false);
   }
 });
@@ -332,11 +349,11 @@ test("a failed page offers a retry, and a failed write says so", async () => {
   expect(text()).toContain("Try again");
   broken = undefined;
   await press("Try again", view());
-  await sleep(120);
+  await settle();
   const dialog = page.byId("dialog");
   const write = async () => {
     find(".write", view())[at]!.click();
-    await sleep(120);
+    await settle();
   };
   let at = 0;
   // A failing lookup says so and still offers the login.
@@ -356,14 +373,56 @@ test("a failed page offers a retry, and a failed write says so", async () => {
   for (const [answer, said] of [["limit_day", "Message limit"], ["x", "Could not load"]] as const) {
     broken = (path) => (path === "/api/contact" ? Response.json({ error: answer }, { status: 429 }) : undefined);
     find(".primary", dialog)[0]!.click();
-    await sleep();
+    await settle();
     expect(page.byId("toast").textContent).toContain(said);
     expect(dialog.open).toBe(true);
   }
   broken = undefined;
   find(".primary", dialog)[0]!.click();
-  await sleep();
+  await settle();
   expect([dialog.open, page.byId("toast").textContent]).toEqual([false, "Message sent"]);
+});
+
+// Answers can come back in any order on a slow connection: only the newest render may draw.
+const hold = (match: string) => {
+  let answer!: (response: Response) => void;
+  const held = new Promise<Response>((resolve) => (answer = resolve));
+  broken = (path) => {
+    if (!path.startsWith(match)) return;
+    broken = undefined;
+    // A held answer is not something to settle for until it is given.
+    pending--;
+    return held.finally(() => pending++);
+  };
+  return async (body: unknown, status = 200) => {
+    answer(Response.json(body, { status }));
+    await settle();
+  };
+};
+const leave = async (search: string) => {
+  history.pushState(null, "", search);
+  page.window.dispatchEvent(new Event("popstate"));
+  await Bun.sleep(1);
+};
+
+test("a late failure of a page already left does not replace the new one", async () => {
+  await goTo("?view=me");
+  const late = hold("/api/matches");
+  await leave("?view=match");
+  await goTo("?view=projects");
+  await late({}, 500);
+  expect(find(".projectcard", view()).length).toBeGreaterThan(0);
+  expect(text()).not.toContain("Could not load");
+});
+
+test("a late older answer for the same page does not overwrite the newer one", async () => {
+  await goTo("?view=me");
+  const late = hold("/api/projects");
+  await leave("?view=projects");
+  await goTo("?view=projects");
+  const shown = find(".projectcard", view()).length;
+  await late({ projects: [] });
+  expect(find(".projectcard", view()).length).toBe(shown);
 });
 
 test("theme, language and outside clicks", async () => {
@@ -404,14 +463,14 @@ test("a link with a modifier is left to the browser, a toast goes away, blocked 
   link.onclick({ metaKey: true, preventDefault: () => (prevented = true) });
   expect([prevented, page.location.search]).toEqual([false, before]);
   link.onclick({ preventDefault: () => (prevented = true) });
-  await sleep(120);
+  await settle();
   expect([prevented, query().get("view")]).toEqual([true, "projects"]);
   // A refused write says so and gives the button back.
   await goTo("?view=project&id=2");
   broken = (path) => (path.startsWith("/api/marks") ? Response.json({}, { status: 500 }) : undefined);
   const mark = button("Need a teammate", view().querySelector(".yours")!);
   mark.click();
-  await sleep();
+  await settle();
   expect([page.byId("toast").textContent, mark.disabled]).toEqual(["Could not load. Try again.", false]);
   broken = undefined;
   await goTo("");
@@ -426,14 +485,14 @@ test("a link with a modifier is left to the browser, a toast goes away, blocked 
   Object.assign(storage, { setItem: set, getItem: get });
   await press("Copy link");
   await press("Copy link");
-  await sleep(3600);
+  await Bun.sleep(3600);
   expect(page.byId("toast").popoverOpen).toBe(false);
 }, 10_000);
 
 test("a student without the right to read sees the reason, not a blank page", async () => {
   refused = { code: "no_access" };
   await import("../public/main.ts?refused" as string);
-  await sleep();
+  await settle();
   expect(text().length).toBeGreaterThan(0);
   expect(find("tr", view()).length).toBe(0);
   await press("Try again", view());
