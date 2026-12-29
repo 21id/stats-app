@@ -1,0 +1,4 @@
+[test]
+coverageThreshold = { lines = 0.9, functions = 0.9 }
+# serverless measures its own files; CI checks it out next to this repository.
+coveragePathIgnorePatterns = ["../serverless/**"]
