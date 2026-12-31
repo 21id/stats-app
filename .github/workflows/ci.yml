@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+env:
+  # The commit of 21id/serverless to build against.
+  SERVERLESS_REF: "da902cc97ccf90bf2b07a97a3b397842568c28ec"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: stats-app
+          persist-credentials: false
+      # The SDK, the CLI and the host store the tests run against live next to this repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 21id/serverless
+          ref: ${{ env.SERVERLESS_REF }}
+          path: serverless
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+        working-directory: serverless
+      - run: bun install --frozen-lockfile
+        working-directory: stats-app
+      - run: bun run typecheck
+        working-directory: stats-app
+      - run: bun run test
+        working-directory: stats-app
+      - run: bun run brand
+        working-directory: stats-app
+      - run: bash public/brand/security/check.sh .
+        working-directory: stats-app
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: stats-app
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 21id/serverless
+          ref: ${{ env.SERVERLESS_REF }}
+          path: serverless
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+        working-directory: serverless
+      - run: bun install --frozen-lockfile
+        working-directory: stats-app
+      - run: bun test test --coverage
+        working-directory: stats-app

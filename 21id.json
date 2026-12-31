@@ -2,6 +2,16 @@
   "slug": "stats",
   "public": "public",
   "server": "src/server.ts",
-  "schedules": [{ "cron": "* * * * *", "path": "/api/sync" }],
-  "scopes": ["school:students:read", "directory:read", "messages:send"]
+  "schedules": [
+    {
+      "cron": "* * * * *",
+      "path": "/api/sync"
+    }
+  ],
+  "scopes": [
+    "school:students:read",
+    "directory:read",
+    "messages:send"
+  ],
+  "appId": "078e4bf7-4a99-4993-a515-74d4e071a8f4"
 }

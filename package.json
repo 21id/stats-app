@@ -1,10 +1,12 @@
 {
   "name": "21id-stats-app",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun ../serverless/packages/cli/src/bin.ts dev",
     "test": "bun test test",
+    "brand": "node public/brand/check-brand.mjs public",
     "typecheck": "bun ../serverless/node_modules/typescript/bin/tsc -p tsconfig.json"
   },
   "dependencies": {
