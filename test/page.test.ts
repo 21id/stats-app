@@ -12,6 +12,7 @@ let pending = 0;
 let broken: ((path: string) => Response | Promise<Response> | undefined) | undefined;
 let refused: { code?: string } | undefined;
 let visiting = false;
+let onUser: (user: object | null) => void;
 
 const kv = new Map<string, unknown>();
 const sdk = join(import.meta.dir, "../node_modules/@21id/app/src/client.ts");
@@ -31,7 +32,13 @@ mock.module(sdk, () => ({
     });
     return {
       user: {},
-      onUser: () => () => {},
+      signIn: async () => {
+        throw new Error("no network");
+      },
+      onUser: (listener: typeof onUser) => {
+        onUser = listener;
+        return () => {};
+      },
       fetch: async (path: string, init?: RequestInit) => {
         asked++;
         pending++;
@@ -515,4 +522,19 @@ test("a visitor sees one sentence and a sign-in button, and no data is asked for
   expect(find("tr", view()).length).toBe(0);
   expect(asked).toBe(before);
   visiting = false;
+});
+
+test("a session that ends leads to the start page, a failed sign-in says so, and signing in brings the list back", async () => {
+  await import("../public/main.ts?again" as string);
+  await settle();
+  expect(find("tr", view()).length).toBeGreaterThan(0);
+  onUser(null);
+  await settle();
+  expect(find("tr", view()).length).toBe(0);
+  await press("Sign in with 21ID", view());
+  await settle();
+  expect(view().textContent).toContain("Could not load");
+  onUser({});
+  await settle();
+  expect(find("tr", view()).length).toBeGreaterThan(0);
 });
