@@ -1,5 +1,6 @@
 {
   "slug": "stats",
+  "compatibility_date": "2027-01-01",
   "public": "public",
   "server": "src/server.ts",
   "schedules": [

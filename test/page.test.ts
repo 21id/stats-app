@@ -11,14 +11,16 @@ let asked = 0;
 let pending = 0;
 let broken: ((path: string) => Response | Promise<Response> | undefined) | undefined;
 let refused: { code?: string } | undefined;
+let visiting = false;
+let onUser: (user: object | null) => void;
 
 const kv = new Map<string, unknown>();
 const sdk = join(import.meta.dir, "../node_modules/@21id/app/src/client.ts");
 mock.module(sdk, () => ({
   launch: async () => null,
   theme: () => "light",
-  connect: async () => {
-    if (refused) throw refused;
+  open: async () => {
+    if (visiting) return { user: null, signIn: async () => null, onUser: () => () => {}, fetch: async () => void asked++ };
     const app = createApp({
       db: t.db,
       kv: { get: async <V>(key: string) => (kv.get(key) as V) ?? null, set: async (key, value) => void kv.set(key, value) },
@@ -30,11 +32,19 @@ mock.module(sdk, () => ({
     });
     return {
       user: {},
+      signIn: async () => {
+        throw new Error("no network");
+      },
+      onUser: (listener: typeof onUser) => {
+        onUser = listener;
+        return () => {};
+      },
       fetch: async (path: string, init?: RequestInit) => {
         asked++;
         pending++;
         try {
           if (process.env.SLOW) await Bun.sleep(Number(process.env.SLOW));
+          if (refused) return Response.json({ error: refused.code }, { status: 403 });
           const response = await (broken?.(path) ?? app(new Request(`https://stats.example${path}`, init)));
           // Read whole here, so the page has nothing left to wait for once no request is open.
           return new Response(await response.text(), response);
@@ -498,4 +508,33 @@ test("a student without the right to read sees the reason, not a blank page", as
   await press("Try again", view());
   expect(page.location.reloaded).toBe(1);
   refused = undefined;
+});
+
+test("a visitor sees one sentence and a sign-in button, and no data is asked for", async () => {
+  visiting = true;
+  const before = asked;
+  await import("../public/main.ts?visitor" as string);
+  await settle();
+  expect(find("p", view())[0]!.textContent).toContain("School 21");
+  expect(find("button", view()).map((node) => node.textContent)).toEqual(["Sign in with 21ID"]);
+  // Declined: still the start page.
+  await press("Sign in with 21ID", view());
+  expect(find("tr", view()).length).toBe(0);
+  expect(asked).toBe(before);
+  visiting = false;
+});
+
+test("a session that ends leads to the start page, a failed sign-in says so, and signing in brings the list back", async () => {
+  await import("../public/main.ts?again" as string);
+  await settle();
+  expect(find("tr", view()).length).toBeGreaterThan(0);
+  onUser(null);
+  await settle();
+  expect(find("tr", view()).length).toBe(0);
+  await press("Sign in with 21ID", view());
+  await settle();
+  expect(view().textContent).toContain("Could not load");
+  onUser({});
+  await settle();
+  expect(find("tr", view()).length).toBeGreaterThan(0);
 });
