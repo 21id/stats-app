@@ -23,7 +23,7 @@ interface SyncDeps {
 interface SyncResult {
   requests: number;
   students: number;
-  stopped?: "budget" | "backoff" | "unavailable" | "no_grant";
+  stopped?: "budget" | "backoff" | "unavailable" | "no_grant" | "quota_exceeded";
 }
 
 const HOUR = 3_600_000;
@@ -363,7 +363,18 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
   }
 
   try {
+    // First, and deletes only: this has to work when the database is already full.
     await db.batch([
+      // Rows no screen shows: students who left are hidden everywhere, and a project
+      // merely assigned to somebody who is not studying now cannot be joined.
+      {
+        sql: `DELETE FROM student_projects WHERE login IN (SELECT login FROM students WHERE status IN ('EXPELLED', 'BLOCKED'))`,
+        params: [],
+      },
+      {
+        sql: `DELETE FROM student_projects WHERE status = 'ASSIGNED' AND login IN (SELECT login FROM students WHERE status IS NOT 'ACTIVE')`,
+        params: [],
+      },
       { sql: "DELETE FROM marks WHERE expires_at <= ?", params: [now()] },
       { sql: "DELETE FROM alerts_sent WHERE at <= ?", params: [now() - 15 * DAY] },
     ]);
@@ -402,7 +413,7 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
         try {
           if (await student(login, step)) result.students++;
         } catch (error) {
-          if (error instanceof Stop) throw error;
+          if (error instanceof Stop || (error as { code?: string }).code === "quota_exceeded") throw error;
           // A 404 may also be a fault on our side. Leavers are removed by the complete campus list.
           const again = now() + (error instanceof Missing ? DAY : HOUR);
           await db.batch([
@@ -414,6 +425,11 @@ export async function sync(deps: SyncDeps): Promise<SyncResult> {
     }
   } catch (error) {
     if (error instanceof Stop) result.stopped = error.reason;
+    else if ((error as { code?: string }).code === "quota_exceeded") {
+      // Nothing new is saved until there is room: say that, not that School 21 is down.
+      console.error(`quota_exceeded: ${(error as Error).message}`);
+      result.stopped = "quota_exceeded";
+    }
     else if (typeof (error as { status?: unknown }).status === "number") result.stopped = "unavailable";
     else if (!(error instanceof Missing)) throw error;
   }
