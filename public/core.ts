@@ -1,5 +1,5 @@
 /** State and helpers shared by the views. */
-import type { Connection } from "@21id/app/client";
+import type { App } from "@21id/app/client";
 import { decodeFilters, encodeFilters, type Contact, type Filters, type Kind, type TextFilter } from "../src/shared.ts";
 import { el } from "./dom.ts";
 import { translate, type Key, type Lang } from "./i18n.ts";
@@ -19,9 +19,9 @@ export interface Meta {
   contacts: Contact[];
 }
 
-/** Set by `start` once the student is signed in; views run only after that. */
+/** Set by `start`; views run only while the student is signed in. */
 export const state = {
-  app: undefined as unknown as Connection,
+  app: undefined as unknown as App,
   meta: undefined as unknown as Meta,
   lang: "en" as Lang,
   /** Draws the current address again. */

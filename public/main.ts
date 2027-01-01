@@ -1,4 +1,4 @@
-import { connect, launch, theme as launchTheme } from "@21id/app/client";
+import { launch, open as openApp, theme as launchTheme } from "@21id/app/client";
 import { commandPalette } from "./command.ts";
 import { $, api, date, link, open, query, state, stored, store, t, viewName, type Meta } from "./core.ts";
 import { el } from "./dom.ts";
@@ -9,7 +9,6 @@ import { matchView, meView, projectsView, projectView } from "./pages.ts";
 import { closeFilterSheet, studentsView } from "./students.ts";
 
 const view = $("view");
-const RETURN_KEY = "stats:return";
 
 const TABS: [value: string, label: Key, icon: IconName][] = [
   ["students", "students", "table-2"],
@@ -91,6 +90,7 @@ let shownView = "";
 let entering: ReturnType<typeof setTimeout>;
 
 async function render() {
+  if (!state.app.user) return;
   const name = viewName();
   const page = name + (name === "project" ? query().get("id") : "");
   if (page !== shownView) {
@@ -124,21 +124,55 @@ async function render() {
 }
 state.render = render;
 
+const bar = () => el("div", { class: "bar" }, el("span", { class: "home" }, logo(), el("span", {}, "Stats")));
+
+/** What a visitor sees: nothing is asked of the server until they sign in. */
+function gate() {
+  shownView = "";
+  closeFilterSheet();
+  document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close());
+  $("top").replaceChildren(bar());
+  $("fresh").replaceChildren();
+  delete view.dataset.filled;
+  const problem = el("p", { role: "alert" });
+  const enter = el(
+    "button",
+    {
+      class: "primary",
+      onclick: async () => {
+        enter.disabled = true;
+        problem.textContent = "";
+        // A direct visit leaves the page here; the SDK brings back the address, filters included.
+        await state.app.signIn().catch(() => (problem.textContent = t("failed")));
+        enter.disabled = false;
+      },
+    },
+    t("signIn"),
+  );
+  view.replaceChildren(el("div", { class: "empty gate" }, el("p", {}, t("intro")), enter, problem));
+}
+
+function failed(error: { code?: string }) {
+  $("top").replaceChildren(bar());
+  view.replaceChildren(
+    el("div", { class: "empty gate" }, el("h1", {}, t(error?.code === "no_access" ? "noAccess" : "failed")), el("button", { class: "primary", onclick: () => location.reload() }, t("retry"))),
+  );
+}
+
+async function enter() {
+  state.meta = await api<Meta>("meta");
+  await render();
+}
+
 async function start() {
-  // Sign-in on the app's own domain leaves the page: keep the saved filters of the link.
-  const saved = sessionStorage.getItem(RETURN_KEY);
-  const returning = query().has("code") || query().has("error");
-  if (!returning) sessionStorage.setItem(RETURN_KEY, location.search);
   const launched = await launch();
   setTheme(stored<string | null>("theme", null) ?? launchTheme());
   setLang(pickLang(stored<string | null>("lang", null), launched?.lang, navigator.language));
 
   // A direct visit must ask for the permissions that contacting uses.
-  const connection = await connect({ scope: "openid directory:read messages:send" });
-  if (!connection) return;
-  state.app = connection;
-  if (returning && saved) history.replaceState(null, "", location.pathname + saved);
-  state.meta = await api<Meta>("meta");
+  state.app = await openApp({ scope: "openid directory:read messages:send", resume: true });
+  // Signed in later, or the session ended.
+  state.app.onUser((user) => (user ? void enter().catch(failed) : gate()));
   window.addEventListener("popstate", () => render());
   // Open filters close on a click elsewhere or Escape.
   const closeFilters = (keep?: Element | null) => view.querySelectorAll<HTMLDetailsElement>("details[open]").forEach((d) => d !== keep && (d.open = false));
@@ -157,12 +191,8 @@ async function start() {
     }
   });
   tilt();
-  await render();
+  if (state.app.user) await enter();
+  else gate();
 }
 
-start().catch((error: { code?: string }) => {
-  $("top").replaceChildren(el("div", { class: "bar" }, el("span", { class: "home" }, logo(), el("span", {}, "Stats"))));
-  view.replaceChildren(
-    el("div", { class: "empty gate" }, el("h1", {}, t(error?.code === "no_access" ? "noAccess" : "signIn")), el("button", { class: "primary", onclick: () => location.reload() }, t("retry"))),
-  );
-});
+start().catch(failed);
